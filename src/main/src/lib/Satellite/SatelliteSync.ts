@@ -12,7 +12,7 @@
  * satellite that appears when it holds new compositions.
  */
 
-import { randomUUID } from "crypto";
+import { randomBytes, randomUUID } from "crypto";
 import os from "os";
 import { Bonjour } from "bonjour-service";
 import {
@@ -506,6 +506,13 @@ const announceKweenB = (): (() => void) => {
       name: `KweenB on ${os.hostname().replace(/\.local$/, "")}`,
       type: KWEENB_SERVICE,
       port: REMOTE_INTERFACE_PORT,
+      // A name of its own for the addresses that go with the announcement.
+      // Left out, they are announced under the name of this computer, next
+      // to what the computer announces itself. macOS takes that for another
+      // computer with its name and renames itself (kweenb-2, kweenb-3, ...)
+      // every time, with a warning on the screen. The satellite reaches
+      // KweenB by the address the announcement came from, not by this name.
+      host: `kweenb-app-${randomBytes(4).toString("hex")}.local`,
     });
     // another KweenB with the same name on the network is not a problem
     service.on("error", () => {});

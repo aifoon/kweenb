@@ -117,6 +117,18 @@ export const START_PORT_JACKTRIP = 4464;
 // the port of the jacktrip HUB server
 export const START_PORT_JACKTRIP_HUB_SERVER = 4495;
 
+// The UDP ports the hub server gives to the bees, one per bee. They are kept
+// below the ports an operating system hands out to other programs (from
+// 32768 on Linux, from 49152 on macOS and Windows): Jacktrip's own range
+// (from 61002) lies inside those, and the hub server stops altogether when
+// another program holds one of its ports.
+export const HUB_SERVER_UDP_PORTS_FROM = 14500;
+export const HUB_SERVER_UDP_PORTS_UNTIL = 16500;
+
+// how many ports in a row the hub server needs: one per bee, with room for
+// bees that connect again while their earlier connection is still there
+export const HUB_SERVER_UDP_PORTS_COUNT = 96;
+
 
 // the audio buffer of Pure Data on the bees (in milliseconds)
 export const PD_AUDIO_BUFFER_MS = 20;

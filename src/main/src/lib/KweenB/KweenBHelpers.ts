@@ -17,6 +17,9 @@ import fs from "fs";
 import {
   START_PORT_JACKTRIP,
   START_PORT_JACKTRIP_HUB_SERVER,
+  HUB_SERVER_UDP_PORTS_FROM,
+  HUB_SERVER_UDP_PORTS_UNTIL,
+  HUB_SERVER_UDP_PORTS_COUNT,
   BUNDLED_JACK_FOLDER,
   BUNDLED_JACKTRIP_BIN,
   USER_DATA,
@@ -33,6 +36,7 @@ import { HAS_BUNDLED_JACK, useJackFolder } from "./BundledJack";
 import { killExpress } from "../../express";
 import { HubPatchMode } from "@zwerm3/jack/dist/enums";
 import { SocketSingleton } from "../socket/SocketSingleton";
+import { findFreeUdpPorts } from "./FreePorts";
 import { RunningCommand } from "@zwerm3/jack/dist/interfaces";
 
 /**
@@ -114,6 +118,21 @@ const startJacktripHubServer = async (): Promise<IHubServerInfo> => {
   const settings = await SettingHelpers.getAllSettings();
 
   /**
+   * UDP ports for the bees that no other program holds: the hub server
+   * stops altogether when it is given a port that is taken
+   */
+
+  const udpBasePort = await findFreeUdpPorts(
+    HUB_SERVER_UDP_PORTS_FROM,
+    HUB_SERVER_UDP_PORTS_COUNT,
+    HUB_SERVER_UDP_PORTS_UNTIL
+  );
+  if (udpBasePort === null)
+    throw new Error(
+      `No ${HUB_SERVER_UDP_PORTS_COUNT} free network ports in a row between ${HUB_SERVER_UDP_PORTS_FROM} and ${HUB_SERVER_UDP_PORTS_UNTIL}`
+    );
+
+  /**
    * Create the Jacktrip Server Params
    */
 
@@ -121,6 +140,7 @@ const startJacktripHubServer = async (): Promise<IHubServerInfo> => {
     channels: settings.kweenBAudioSettings.jacktrip.channels,
     debug: false,
     localPort: START_PORT_JACKTRIP_HUB_SERVER,
+    udpBasePort,
     queueBuffer: settings.kweenBAudioSettings.jacktrip.queueBufferLength,
     bufferStrategy: settings.kweenBAudioSettings.jacktrip.bufferStrategy,
     realtimePriority: settings.kweenBAudioSettings.jacktrip.realtimePriority,
@@ -131,10 +151,22 @@ const startJacktripHubServer = async (): Promise<IHubServerInfo> => {
   };
 
   /**
-   * Start Jacktrip
+   * Start Jacktrip, and keep what it said last: when it stops, that tells why
    */
 
-  const runningCommand = await startJacktripHubServerAsync(jacktrip, {});
+  hubServerLastLines = [];
+  const runningCommand = await startJacktripHubServerAsync(jacktrip, {
+    onLog: (output: string) => {
+      const lines = output
+        .split("\n")
+        .map((line) => line.trim())
+        // lines of dashes and the notes about encryption tell nothing
+        .filter(
+          (line) => /[a-z]/i.test(line) && !line.startsWith("qt.network.ssl")
+        );
+      hubServerLastLines = [...hubServerLastLines, ...lines].slice(-3);
+    },
+  });
 
   /**
    * Add the output to the array
@@ -146,6 +178,26 @@ const startJacktripHubServer = async (): Promise<IHubServerInfo> => {
     runningCommand,
   };
   return hubServer;
+};
+
+// what the hub server on kweenb said last
+let hubServerLastLines: string[] = [];
+
+/**
+ * Why the hub server on kweenb is not running any more, when that is so.
+ * Every bee then fails with a message of its own that does not tell this.
+ * @returns What the hub server said last, null while it runs
+ */
+const hubServerStopped = (): string | null => {
+  const pid = hubServer?.runningCommand.pid;
+  if (!hubServer || !pid) return null;
+  try {
+    // asks nothing of the process: it only tells whether it is there
+    process.kill(pid, 0);
+    return null;
+  } catch (e) {
+    return hubServerLastLines.join(" | ") || "it gave no reason";
+  }
 };
 
 // the Jacktrip hub server on kweenb that was started last
@@ -400,6 +452,7 @@ export default {
   makeP2PAudioConnections,
   startJack,
   startJacktripHubServer,
+  hubServerStopped,
   startJackWithJacktripP2PClient,
   setJackFolderPath,
   setJacktripBinPath,
